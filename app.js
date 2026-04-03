@@ -75,34 +75,97 @@ const QUOTES_PT = [
 ];
 
 // ============================================================
-// TEXT-TO-SPEECH ENGINE
+// TEXT-TO-SPEECH ENGINE (Pre-generated audio + browser fallback)
 // ============================================================
+let currentAudio = null;
+
 function speakPT(text) {
+  // Stop any currently playing audio
+  if (currentAudio) {
+    currentAudio.pause();
+    currentAudio.currentTime = 0;
+    currentAudio = null;
+  }
+  if (window.speechSynthesis) window.speechSynthesis.cancel();
+
+  // Check if we have a pre-generated audio file for this text
+  const audioFile = typeof AUDIO_MAP !== 'undefined' ? AUDIO_MAP[text] : null;
+  if (audioFile) {
+    const audio = new Audio(audioFile);
+    audio.playbackRate = 1.0;
+    currentAudio = audio;
+    audio.play().catch(() => {
+      // Fallback to browser TTS if audio fails
+      speakPTFallback(text, 0.85);
+    });
+    return;
+  }
+
+  // Fallback: browser SpeechSynthesis
+  speakPTFallback(text, 0.85);
+}
+
+function speakPTFallback(text, rate) {
   if (!window.speechSynthesis) return;
   window.speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
   u.lang = 'pt-PT';
-  u.rate = 0.85;
+  u.rate = rate;
   u.pitch = 1.0;
+  // Try to find a pt-PT voice specifically
+  const voices = window.speechSynthesis.getVoices();
+  const ptPT = voices.find(v => v.lang === 'pt-PT') || voices.find(v => v.lang.startsWith('pt'));
+  if (ptPT) u.voice = ptPT;
   window.speechSynthesis.speak(u);
 }
 
 function speakPTSlow(text) {
-  if (!window.speechSynthesis) return;
-  window.speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = 'pt-PT';
-  u.rate = 0.65;
-  u.pitch = 1.0;
-  window.speechSynthesis.speak(u);
+  if (currentAudio) {
+    currentAudio.pause();
+    currentAudio.currentTime = 0;
+    currentAudio = null;
+  }
+  if (window.speechSynthesis) window.speechSynthesis.cancel();
+
+  const audioFile = typeof AUDIO_MAP !== 'undefined' ? AUDIO_MAP[text] : null;
+  if (audioFile) {
+    const audio = new Audio(audioFile);
+    audio.playbackRate = 0.75;
+    currentAudio = audio;
+    audio.play().catch(() => {
+      speakPTFallback(text, 0.65);
+    });
+    return;
+  }
+
+  speakPTFallback(text, 0.65);
 }
 
 function speakAll(words, delay = 1200) {
-  if (!window.speechSynthesis) return;
-  window.speechSynthesis.cancel();
-  words.forEach((word, i) => {
-    setTimeout(() => speakPT(word), i * delay);
-  });
+  let i = 0;
+  function playNext() {
+    if (i >= words.length) return;
+    const word = words[i];
+    i++;
+    const audioFile = typeof AUDIO_MAP !== 'undefined' ? AUDIO_MAP[word] : null;
+    if (audioFile) {
+      const audio = new Audio(audioFile);
+      currentAudio = audio;
+      audio.onended = () => setTimeout(playNext, 300);
+      audio.onerror = () => {
+        speakPTFallback(word, 0.85);
+        setTimeout(playNext, delay);
+      };
+      audio.play().catch(() => {
+        speakPTFallback(word, 0.85);
+        setTimeout(playNext, delay);
+      });
+    } else {
+      speakPTFallback(word, 0.85);
+      setTimeout(playNext, delay);
+    }
+  }
+  playNext();
 }
 
 // Speaker button HTML helper
