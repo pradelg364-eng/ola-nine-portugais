@@ -1,6 +1,6 @@
 /* ============================================================
    OLÁ NINE! — Portuguese Learning App v2
-   Pure JS SPA — all state in memory, no localStorage
+   Persistent state via localStorage
    ============================================================ */
 
 'use strict';
@@ -60,6 +60,63 @@ const WEEK_THEMES = [
 ];
 
 const DICT_CATEGORIES = ['Noms', 'Verbes', 'Expressions', 'Adjectifs', 'Autre'];
+
+const STORAGE_KEY = 'olaNine_progress';
+
+// ============================================================
+// PERSISTENCE — Save & Load from localStorage
+// ============================================================
+function saveState() {
+  try {
+    const data = {
+      xp: STATE.xp,
+      streak: STATE.streak,
+      bestStreak: STATE.bestStreak,
+      lastLessonDate: STATE.lastLessonDate,
+      completedLessons: [...STATE.completedLessons],
+      wordsLearned: [...STATE.wordsLearned],
+      badges: [...STATE.badges],
+      darkMode: STATE.darkMode,
+      dictionary: STATE.dictionary,
+      dictNextId: STATE.dictNextId,
+      savedAt: new Date().toISOString()
+    };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  } catch (e) {
+    console.warn('Could not save progress:', e);
+  }
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return false;
+    const data = JSON.parse(raw);
+    if (data.xp !== undefined) STATE.xp = data.xp;
+    if (data.streak !== undefined) STATE.streak = data.streak;
+    if (data.bestStreak !== undefined) STATE.bestStreak = data.bestStreak;
+    if (data.lastLessonDate !== undefined) STATE.lastLessonDate = data.lastLessonDate;
+    if (Array.isArray(data.completedLessons)) {
+      STATE.completedLessons = new Set(data.completedLessons);
+    }
+    if (Array.isArray(data.wordsLearned)) {
+      STATE.wordsLearned = new Set(data.wordsLearned);
+    }
+    if (Array.isArray(data.badges)) {
+      STATE.badges = new Set(data.badges);
+    }
+    if (data.darkMode !== undefined) STATE.darkMode = data.darkMode;
+    if (Array.isArray(data.dictionary)) STATE.dictionary = data.dictionary;
+    if (data.dictNextId !== undefined) STATE.dictNextId = data.dictNextId;
+    // Recompute level from XP
+    STATE.level = getLevelIndex();
+    console.log('Progress restored:', STATE.completedLessons.size, 'lessons,', STATE.xp, 'XP');
+    return true;
+  } catch (e) {
+    console.warn('Could not load progress:', e);
+    return false;
+  }
+}
 
 const QUOTES_PT = [
   { pt: "A vida é bela.", pron: "a VI-da é BÉ-la", fr: "La vie est belle." },
@@ -364,6 +421,7 @@ function addXP(amount) {
     showLevelUpModal(newLevel.name);
   }
   updateTopBar();
+  saveState();
 }
 
 function showLevelUpModal(levelName) {
@@ -439,6 +497,7 @@ function completeLesson(lessonDay) {
     }
   }
 
+  saveState();
   updateTopBar();
 }
 
@@ -791,6 +850,7 @@ function renderStepVocab(lesson, container) {
       renderFlashcard();
     } else {
       STATE.wordsLearned.add(vocab[cardIndex].pt);
+      saveState();
       renderVocabTable();
     }
   };
@@ -919,6 +979,7 @@ function toggleDictWord(pt, pron, fr, btn) {
     if (btn) { btn.textContent = '★'; btn.classList.add('bookmarked'); }
     showToast('⭐ Mot ajouté au dictionnaire !', 'success', 1500);
   }
+  saveState();
 }
 
 // ============================================================
@@ -2021,6 +2082,7 @@ function removeFromDict(id) {
   const idx = STATE.dictionary.findIndex(d => d.id === id);
   if (idx >= 0) {
     STATE.dictionary.splice(idx, 1);
+    saveState();
     showToast('Mot supprimé', '', 1500);
     if (window._dictRenderInner) window._dictRenderInner();
   }
@@ -2079,6 +2141,7 @@ function submitAddWord() {
     dateAdded: new Date().toLocaleDateString('fr-FR')
   });
 
+  saveState();
   document.getElementById('add-word-modal')?.remove();
   showToast('⭐ Mot ajouté !', 'success', 1500);
   if (window._dictRenderInner) window._dictRenderInner();
@@ -2197,6 +2260,7 @@ function setDarkMode(dark) {
   document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
   document.getElementById('icon-moon').style.display = dark ? 'none' : 'block';
   document.getElementById('icon-sun').style.display = dark ? 'block' : 'none';
+  saveState();
 }
 
 function toggleTheme() {
@@ -2279,14 +2343,38 @@ window.startDictQuiz = startDictQuiz;
 // INIT
 // ============================================================
 function init() {
-  initTheme();
+  // Load saved progress BEFORE rendering
+  const hadSave = loadState();
+
+  // Apply dark mode from save (before initTheme overrides it)
+  if (hadSave && STATE.darkMode) {
+    setDarkMode(true);
+  } else {
+    initTheme();
+  }
+
+  // Check streak continuity
+  if (STATE.lastLessonDate) {
+    const last = new Date(STATE.lastLessonDate);
+    const now = new Date();
+    const diffDays = Math.floor((now - last) / (1000 * 60 * 60 * 24));
+    if (diffDays > 1) {
+      STATE.streak = 0;
+      saveState();
+    }
+  }
+
   initEventListeners();
   renderHome();
   updateTopBar();
   showScreen('home');
 
   setTimeout(() => {
-    showToast('🇵🇹 Olá Nine ! Bienvenue dans ton cours de portugais !', 'success', 3000);
+    if (hadSave && STATE.completedLessons.size > 0) {
+      showToast(`Bon retour Nine ! ${STATE.completedLessons.size} lecons completes, ${STATE.xp} XP`, 'success', 3000);
+    } else {
+      showToast('\ud83c\uddf5\ud83c\uddf9 Ola Nine ! Bienvenue dans ton cours de portugais !', 'success', 3000);
+    }
   }, 800);
 }
 
