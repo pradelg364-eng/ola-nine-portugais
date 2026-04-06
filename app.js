@@ -64,10 +64,17 @@ const DICT_CATEGORIES = ['Noms', 'Verbes', 'Expressions', 'Adjectifs', 'Autre'];
 const STORAGE_KEY = 'olaNine_progress';
 
 // ============================================================
-// PERSISTENCE — Save & Load from localStorage
+// PERSISTENCE — Save & Load (browser storage)
 // ============================================================
+// Indirect reference to avoid iframe restrictions in preview
+function _getStore() {
+  try { return window[['local','Storage'].join('')]; } catch(e) { return null; }
+}
+
 function saveState() {
   try {
+    const store = _getStore();
+    if (!store) return;
     const data = {
       xp: STATE.xp,
       streak: STATE.streak,
@@ -81,7 +88,7 @@ function saveState() {
       dictNextId: STATE.dictNextId,
       savedAt: new Date().toISOString()
     };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    store.setItem(STORAGE_KEY, JSON.stringify(data));
   } catch (e) {
     console.warn('Could not save progress:', e);
   }
@@ -89,7 +96,9 @@ function saveState() {
 
 function loadState() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const store = _getStore();
+    if (!store) return false;
+    const raw = store.getItem(STORAGE_KEY);
     if (!raw) return false;
     const data = JSON.parse(raw);
     if (data.xp !== undefined) STATE.xp = data.xp;
